@@ -4,7 +4,7 @@
 
 **A mobile-first 3D/2D/UI game engine and on-device editor written in pure Rust for Android.**
 
-[![Platform](https://img.shields.io/badge/Android-11%20to%2017%20(API%2030–37)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
+[![Platform](https://img.shields.io/badge/Android-10%20to%2017%20(API%2029–37)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com)
 [![Core](https://img.shields.io/badge/Core-Pure%20Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![Renderer](https://img.shields.io/badge/Renderer-Vulkan%201.1%2B%20%7C%20GLES%203.0-AC162C?style=flat-square&logo=vulkan&logoColor=white)](https://www.vulkan.org)
 [![Page Size](https://img.shields.io/badge/16%20KB%20ELF-Aligned-1E88E5?style=flat-square)](https://developer.android.com/guide/practices/page-sizes)
@@ -66,13 +66,17 @@ See [`LANGUAGE.md`](LANGUAGE.md) for the full language specification and [`BENCH
 cargo test --workspace
 ```
 
-### Android Native Libraries & Signed Release APK
+### Android Native Libraries & APKs
 ```bash
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 30 \
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 29 \
   -o android/app/src/main/jniLibs build --release -p bbe-android
 
-cd android && gradle assembleRelease --no-daemon
+cd android && gradle assembleDebug --no-daemon
 ```
+
+The app supports Android 10 (API 29) and newer. Every successful GitHub Actions run builds a debug-signed, installable APK for Android 10+; download `app-debug.apk` from the run's **BludosBittenEngine-android-10-apk** artifact. A signed release APK is also published when release-signing secrets are configured.
+
+To build a signed release APK locally, configure `BBE_KEYSTORE_PATH`, `BBE_KEYSTORE_PASSWORD`, `BBE_KEY_ALIAS`, and `BBE_KEY_PASSWORD`, then run `gradle assembleRelease --no-daemon` from `android/`.
 
 ## Documentation
 

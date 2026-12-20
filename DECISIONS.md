@@ -16,7 +16,7 @@
 - **Parity**: Identical glTF geometry, ASTC texture resolution, IBL cubemap, shadow map resolution, and ACES/AgX tone mapping.
 - **Thermal Control**: Mandatory cooldown between runs, A-B-B-A ordering, locked brightness, airplane mode, and reporting both burst (0–30s) and sustained (120–180s) P50/P95/P99 frame times.
 
-## ADR-004: Android 11–17 Compliance, 16 KB Pages & Compose Lifecycle
+## ADR-004: Android 10–17 Compatibility, 16 KB Pages & Compose Lifecycle
 - **16 KB Page Alignment**: `android:extractNativeLibs="false"`, `-Wl,-z,max-page-size=16384`, and CI verification via `readelf -l` (`0x4000`) and `zipalign -c -P 16 -v 4`.
 - **Safer Native DCL (API 37)**: Bundle native `.so` in read-only APK `jniLibs` via `System.loadLibrary`; any dynamically loaded `.so` must be `chmod 0444`.
 - **Android 17 Orientation Exemption**: Exported games set `android:appCategory="game"` for landscape lock; the BBE Editor uses Material 3 Adaptive `WindowSizeClass` so it functions cleanly if resized on API 37+ tablets.

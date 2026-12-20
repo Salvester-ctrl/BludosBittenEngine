@@ -21,6 +21,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -28,8 +29,7 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
+import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
@@ -108,6 +108,24 @@ object BbeNativeBridge {
 private sealed class ImportReadResult {
     class Success(val bytes: ByteArray) : ImportReadResult()
     class Error(val reason: String) : ImportReadResult()
+}
+
+private class Api33BackHandler(
+    private val activity: Activity,
+    action: () -> Unit
+) {
+    private val callback = android.window.OnBackInvokedCallback(action)
+
+    fun register() {
+        activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            callback
+        )
+    }
+
+    fun unregister() {
+        activity.onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+    }
 }
 
 private class StudioSurfaceView(
@@ -708,7 +726,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private var lastImeBottomPx = 0
     @Volatile
     private var lastKbToggleMs = 0L
-    private var backInvokedCallback: OnBackInvokedCallback? = null
+    private var backInvokedCallback: Api33BackHandler? = null
     @Volatile
     private var isActivityDestroyed = false
     @Volatile
@@ -904,8 +922,17 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         pointerCaptureBridge = captureBridge
         surfaceView.holder.addCallback(this)
         surfaceView.setOnApplyWindowInsetsListener { view, insets ->
-            val imeVisible = insets.isVisible(WindowInsets.Type.ime())
-            val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom.coerceAtLeast(0)
+            val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.ime()).bottom.coerceAtLeast(0)
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom.coerceAtLeast(0)
+            }
+            val imeVisible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.isVisible(WindowInsets.Type.ime())
+            } else {
+                imeBottom > 0
+            }
             if (imeBottom != lastImeBottomPx) {
                 lastImeBottomPx = imeBottom
                 BbeNativeBridge.studioSetImeInset(imeBottom)
@@ -924,14 +951,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         enableImmersiveMode()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val callback = OnBackInvokedCallback {
-                handleBackAction()
+            backInvokedCallback = Api33BackHandler(this) { handleBackAction() }.also {
+                it.register()
             }
-            backInvokedCallback = callback
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                callback
-            )
         }
     }
 
@@ -1025,9 +1047,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         }
         BbeAudioPlayer.stopAll()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            backInvokedCallback?.let { callback ->
-                onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
-            }
+            backInvokedCallback?.unregister()
             backInvokedCallback = null
         }
         super.onDestroy()
@@ -1165,7 +1185,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun applyStorageRoot(): File {
-        val hasAllFilesAccess = Environment.isExternalStorageManager()
+        val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            Environment.isExternalStorageManager()
         val preferred = if (hasAllFilesAccess) {
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "BBE")
         } else {
@@ -1186,6 +1207,9 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun requestAllFilesAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return
+        }
         val prefs = getSharedPreferences("bbe_prefs", Context.MODE_PRIVATE)
         val alreadyRequested = prefs.getBoolean("requested_storage_once", false)
         if (!alreadyRequested && !Environment.isExternalStorageManager()) {
@@ -1196,6 +1220,14 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     fun requestStorageAccess() {
         if (isActivityDestroyed || isFinishing) {
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            Toast.makeText(
+                this,
+                "Android 10 uses app-specific storage; use the file picker to access files",
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         val openedPerApp = runCatching {
@@ -1550,10 +1582,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enableImmersiveMode() {
         applyDisplayCutoutSafeArea()
-        window.insetsController?.let { controller ->
-            controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            controller.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                )
         }
     }
 }

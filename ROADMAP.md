@@ -4,7 +4,7 @@
 - [ ] Private GitHub repo `GoyDevv/BludosBittenEngine` verified private and synced.
 - [ ] Living docs initialized (`AGENT_RULES.md`, `PROGRESS.md`, `ROADMAP.md`, `DECISIONS.md`, `BUGS.md`, `BENCHMARKS.md`, `SOURCES.md`, `LICENSES.md`).
 - [ ] Root Rust workspace (`Cargo.toml`) with all 12 crates (`bbe-core`, `bbe-ecs`, `bbe-bb`, `bbe-bb-bench`, `bbe-renderer`, `bbe-physics`, `bbe-audio`, `bbe-assets`, `bbe-anim`, `bbe-input`, `bbe-engine`, `bbe-android`).
-- [ ] Android Gradle project (`android/`) with AGP `9.5.3`, Gradle `9.9.4`, Kotlin `2.5.0`, Compose BOM `2026.12.00`, `material3:1.5.0`, `minSdk 30`, `targetSdk 37`, 16 KB ELF alignment.
+- [ ] Android Gradle project (`android/`) with AGP `9.5.3`, Gradle `9.9.4`, Kotlin `2.5.0`, Compose BOM `2026.12.00`, `material3:1.5.0`, `minSdk 29`, `targetSdk 35`, 16 KB ELF alignment.
 - [ ] GitHub Actions CI (`.github/workflows/ci.yml`) running `cargo test --workspace`, license audit, `cargo-ndk` build, 16 KB `readelf`/`zipalign` check, and `assembleDebug`.
 
 ## M1: `.bb` Scripting Language, Lua 5.4 Benchmarks, ECS & Job System

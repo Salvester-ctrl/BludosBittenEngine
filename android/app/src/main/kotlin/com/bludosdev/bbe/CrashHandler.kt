@@ -327,54 +327,90 @@ object CrashHandler {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return
         }
-        val am = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
-        val reasons = runCatching {
-            am.getHistoricalProcessExitReasons(appContext.packageName, 0, 5)
-        }.getOrNull() ?: return
-        val latest = reasons.firstOrNull { it.processName == appContext.packageName } ?: return
-        val isCrashReason = when (latest.reason) {
-            ApplicationExitInfo.REASON_CRASH,
-            ApplicationExitInfo.REASON_CRASH_NATIVE,
-            ApplicationExitInfo.REASON_ANR,
-            ApplicationExitInfo.REASON_LOW_MEMORY,
-            ApplicationExitInfo.REASON_SIGNALED -> true
-            else -> false
-        }
-        if (!isCrashReason) {
-            return
-        }
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val lastRecordedExitTs = prefs.getLong(KEY_LAST_RECORDED_EXIT_TS, 0L)
-        if (latest.timestamp <= lastRecordedExitTs) {
-            return
-        }
-        prefs.edit().putLong(KEY_LAST_RECORDED_EXIT_TS, latest.timestamp).apply()
-        val lastProject = prefs.getString(KEY_LAST_ACTIVE_PROJECT, "").orEmpty().trim()
-        val reasonName = exitReasonName(latest.reason)
-        val title = "Previous Process Exit: $reasonName (status=${latest.status})"
-        val traceText = readExitTrace(latest)
-        val sb = StringBuilder()
-        sb.appendLine("=== BludosBittenEngine Previous Unclean Exit Report ===")
-        sb.appendLine("Detected At: ${formatIsoTimestamp(System.currentTimeMillis())}")
-        sb.appendLine("Exit Timestamp: ${formatIsoTimestamp(latest.timestamp)}")
-        sb.appendLine("Project: ${lastProject.ifEmpty { "_no_project" }}")
-        sb.appendLine("Process: ${latest.processName} (pid=${latest.pid})")
-        sb.appendLine("Reason: $reasonName (${latest.reason})")
-        sb.appendLine("Status: ${latest.status}")
-        sb.appendLine("PSS: ${latest.pss} KB | RSS: ${latest.rss} KB")
-        sb.appendLine("Description: ${latest.description ?: "none"}")
-        sb.appendLine()
-        if (traceText.isNotBlank()) {
-            sb.appendLine("--- Process Exit Trace ---")
-            sb.appendLine(traceText)
+        Api30CrashHistory.checkPreviousUncleanExit(appContext)
+    }
+
+    private object Api30CrashHistory {
+        fun checkPreviousUncleanExit(context: Context) {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+            val reasons = runCatching {
+                am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+            }.getOrNull() ?: return
+            val latest = reasons.firstOrNull { it.processName == context.packageName } ?: return
+            val isCrashReason = when (latest.reason) {
+                ApplicationExitInfo.REASON_CRASH,
+                ApplicationExitInfo.REASON_CRASH_NATIVE,
+                ApplicationExitInfo.REASON_ANR,
+                ApplicationExitInfo.REASON_LOW_MEMORY,
+                ApplicationExitInfo.REASON_SIGNALED -> true
+                else -> false
+            }
+            if (!isCrashReason) {
+                return
+            }
+            val prefs = context.getSharedPreferences(CrashHandler.PREFS_NAME, Context.MODE_PRIVATE)
+            val lastRecordedExitTs = prefs.getLong(CrashHandler.KEY_LAST_RECORDED_EXIT_TS, 0L)
+            if (latest.timestamp <= lastRecordedExitTs) {
+                return
+            }
+            prefs.edit().putLong(CrashHandler.KEY_LAST_RECORDED_EXIT_TS, latest.timestamp).apply()
+            val lastProject = prefs.getString(CrashHandler.KEY_LAST_ACTIVE_PROJECT, "").orEmpty().trim()
+            val reasonName = exitReasonName(latest.reason)
+            val title = "Previous Process Exit: $reasonName (status=${latest.status})"
+            val traceText = readExitTrace(latest)
+            val sb = StringBuilder()
+            sb.appendLine("=== BludosBittenEngine Previous Unclean Exit Report ===")
+            sb.appendLine("Detected At: ${CrashHandler.formatIsoTimestamp(System.currentTimeMillis())}")
+            sb.appendLine("Exit Timestamp: ${CrashHandler.formatIsoTimestamp(latest.timestamp)}")
+            sb.appendLine("Project: ${lastProject.ifEmpty { "_no_project" }}")
+            sb.appendLine("Process: ${latest.processName} (pid=${latest.pid})")
+            sb.appendLine("Reason: $reasonName (${latest.reason})")
+            sb.appendLine("Status: ${latest.status}")
+            sb.appendLine("PSS: ${latest.pss} KB | RSS: ${latest.rss} KB")
+            sb.appendLine("Description: ${latest.description ?: "none"}")
             sb.appendLine()
+            if (traceText.isNotBlank()) {
+                sb.appendLine("--- Process Exit Trace ---")
+                sb.appendLine(traceText)
+                sb.appendLine()
+            }
+            sb.appendLine(CrashHandler.collectDeviceInfo(context))
+            sb.appendLine()
+            sb.appendLine("--- Recent Logcat ---")
+            sb.appendLine(CrashHandler.collectLogcat(latest.pid))
+            val savedFile = CrashHandler.saveCrashReport(context, lastProject, sb.toString())
+            CrashHandler.launchCrashActivity(context, savedFile.absolutePath, lastProject, title)
         }
-        sb.appendLine(collectDeviceInfo(appContext))
-        sb.appendLine()
-        sb.appendLine("--- Recent Logcat ---")
-        sb.appendLine(collectLogcat(latest.pid))
-        val savedFile = saveCrashReport(appContext, lastProject, sb.toString())
-        launchCrashActivity(appContext, savedFile.absolutePath, lastProject, title)
+
+        private fun readExitTrace(exitInfo: ApplicationExitInfo): String {
+            return runCatching {
+                val stream = exitInfo.traceInputStream ?: return ""
+                stream.use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (total < CrashHandler.MAX_TRACE_BYTES) {
+                        val toRead = minOf(buf.size, CrashHandler.MAX_TRACE_BYTES - total)
+                        val n = input.read(buf, 0, toRead)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        total += n
+                    }
+                    out.toString(Charsets.UTF_8.name()).trim()
+                }
+            }.getOrDefault("")
+        }
+
+        private fun exitReasonName(reason: Int): String {
+            return when (reason) {
+                ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
+                ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
+                ApplicationExitInfo.REASON_ANR -> "REASON_ANR"
+                ApplicationExitInfo.REASON_LOW_MEMORY -> "REASON_LOW_MEMORY"
+                ApplicationExitInfo.REASON_SIGNALED -> "REASON_SIGNALED"
+                else -> "REASON_$reason"
+            }
+        }
     }
 
     fun sanitizeProjectName(name: String): String {
@@ -627,28 +663,6 @@ object CrashHandler {
         }
     }
 
-    private fun readExitTrace(exitInfo: ApplicationExitInfo): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return ""
-        }
-        return runCatching {
-            val stream = exitInfo.traceInputStream ?: return ""
-            stream.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (total < MAX_TRACE_BYTES) {
-                    val toRead = minOf(buf.size, MAX_TRACE_BYTES - total)
-                    val n = input.read(buf, 0, toRead)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    total += n
-                }
-                out.toString(Charsets.UTF_8.name()).trim()
-            }
-        }.getOrDefault("")
-    }
-
     private fun saveCrashReport(
         context: Context,
         projectName: String,
@@ -679,20 +693,6 @@ object CrashHandler {
         }
         runCatching {
             context.startActivity(intent)
-        }
-    }
-
-    private fun exitReasonName(reason: Int): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            return "REASON_$reason"
-        }
-        return when (reason) {
-            ApplicationExitInfo.REASON_CRASH -> "REASON_CRASH"
-            ApplicationExitInfo.REASON_CRASH_NATIVE -> "REASON_CRASH_NATIVE"
-            ApplicationExitInfo.REASON_ANR -> "REASON_ANR"
-            ApplicationExitInfo.REASON_LOW_MEMORY -> "REASON_LOW_MEMORY"
-            ApplicationExitInfo.REASON_SIGNALED -> "REASON_SIGNALED"
-            else -> "REASON_$reason"
         }
     }
 

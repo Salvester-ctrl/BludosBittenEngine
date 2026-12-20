@@ -111,6 +111,13 @@
 - Multi-submesh GLB scenes (e.g. house/room/character imports): verify shadow map stability during small camera pans/orbits, smooth gizmo drag with zero stutter, lower draw-call count once idle (~8 frames) via static batching, crisp selection outlines appearing on demand, and solid cube walls occluding hidden meshes behind them.
 - Bloom enabled in both fast and full PostFX paths: verify identical glow radius/intensity with one fewer bloom render pass, plus smooth Explorer scrolling/context menus and zero selection-highlight lag when toggling `highlight_selected_outline` or node locks.
 
+## Android 10 Compatibility & Downloadable APK
+- [x] Set the supported Android floor to API 29 in the app build and Android native-library build.
+- [x] Added Android 10 fallbacks for immersive display and IME inset handling, guarded Android 11 all-files access, and isolated Android 11 process-exit diagnostics from the Android 10 crash-report path.
+- [x] Updated CI to upload an installable debug-signed APK artifact on successful Android builds without requiring release-signing secrets; signed release APK upload remains available when secrets are configured.
+- **Next step**: Run the updated GitHub Actions workflow, download `BludosBittenEngine-android-10-apk`, and verify install/start/crash-report export on an Android 10 device.
+- **Verification**: `UNVERIFIED` until the Android SDK/NDK build and Android 10 device run complete in CI/on hardware.
+
 ### Unverified / Remaining
 - `UNVERIFIED`: Physical device runtime on MediaTek Helio G85 / Mali-G52.
 - `TESTED` (CI Host + Android Rust Cross-Check): Exact CI zero-comment `grep` clean, `cargo test --workspace --lib` (409/409), `cargo bench -p bbe-bb-bench -- --test` (7/7), `cargo check --target aarch64-linux-android -p bbe-android` (0 warnings), `cargo check --target armv7-linux-androideabi -p bbe-android` (0 warnings).

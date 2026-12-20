@@ -59,7 +59,7 @@ jobs:
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
-          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 30 -o android/app/src/main/jniLibs build --release -p bbe-android
+          cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -P 29 -o android/app/src/main/jniLibs build --release -p bbe-android
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for ABI in arm64-v8a x86_64; do
             SO="android/app/src/main/jniLibs/${ABI}/libbbe_android.so"
@@ -85,16 +85,37 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 9.9.4
-      - name: Decode Release Keystore
+      - name: Build Android 10-compatible APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+      - name: Verify Android 10 APK alignment and signature
+        run: |
+          ${ANDROID_HOME}/build-tools/36.0.0/zipalign -c -P 16 -v 4 android/app/build/outputs/apk/debug/app-debug.apk
+          ${ANDROID_HOME}/build-tools/36.0.0/apksigner verify "${GITHUB_WORKSPACE}/android/app/build/outputs/apk/debug/app-debug.apk"
+      - name: Upload Android 10 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BludosBittenEngine-android-10-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
+      - name: Prepare optional release signing
+        id: release_signing
         env:
           BBE_KEYSTORE_BASE64: ${{ secrets.BBE_KEYSTORE_BASE64 }}
+          BBE_KEYSTORE_PASSWORD: ${{ secrets.BBE_KEYSTORE_PASSWORD }}
+          BBE_KEY_ALIAS: ${{ secrets.BBE_KEY_ALIAS }}
+          BBE_KEY_PASSWORD: ${{ secrets.BBE_KEY_PASSWORD }}
         run: |
-          if [ -z "$BBE_KEYSTORE_BASE64" ]; then
-            echo "Missing BBE_KEYSTORE_BASE64 secret"
-            exit 1
+          if [ -z "$BBE_KEYSTORE_BASE64" ] || [ -z "$BBE_KEYSTORE_PASSWORD" ] || [ -z "$BBE_KEY_ALIAS" ] || [ -z "$BBE_KEY_PASSWORD" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets are not configured; the downloadable debug-signed APK is available."
+          else
+            echo "$BBE_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/bbe-release.keystore"
+            echo "available=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "$BBE_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/bbe-release.keystore"
       - name: Build Signed Release APK
+        if: steps.release_signing.outputs.available == 'true'
         working-directory: android
         env:
           BBE_KEYSTORE_PATH: ${{ runner.temp }}/bbe-release.keystore
@@ -103,10 +124,12 @@ jobs:
           BBE_KEY_PASSWORD: ${{ secrets.BBE_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
       - name: Verify 16 KB zipalign & APK signature
+        if: steps.release_signing.outputs.available == 'true'
         run: |
           ${ANDROID_HOME}/build-tools/36.0.0/zipalign -c -P 16 -v 4 android/app/build/outputs/apk/release/app-release.apk
           ${ANDROID_HOME}/build-tools/36.0.0/apksigner verify --print-certs "${GITHUB_WORKSPACE}/android/app/build/outputs/apk/release/app-release.apk"
       - name: Upload Signed Release APK Artifact
+        if: steps.release_signing.outputs.available == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: BludosBittenEngine-release-apk
