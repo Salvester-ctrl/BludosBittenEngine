@@ -13,7 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "com.bludosdev.bbe"
-        minSdk = 30
+        minSdk = 39
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
