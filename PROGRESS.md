@@ -2,6 +2,11 @@
 
 ## Current Status: M0–M5 + Phases 1–8 Complete (`TESTED` Locally — 409/409 Workspace Lib Tests)
 
+### Android 10 Compatibility (`UNVERIFIED` — Device Not Available)
+- Added Android 10 runtime storage permission handling and legacy external-storage fallback.
+- Guarded API 30+ all-files access, IME insets, and immersive insets APIs behind API-level checks.
+- Preserved the existing Android 10 minimum SDK (API 29) and added legacy immersive system UI fallback.
+
 ### Completed (`TESTED`)
 - [x] `TESTED` (GitHub API): Created private repository `GoyDevv/BludosBittenEngine` (`visibility: private`).
 - [x] `TESTED` (M0): Workspace skeleton, living docs, Android M3 Expressive project (`com.bludosdev.bbe`), `.github/workflows/ci.yml`.

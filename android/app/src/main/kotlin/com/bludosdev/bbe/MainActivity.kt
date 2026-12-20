@@ -3,7 +3,9 @@ package com.bludosdev.bbe
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.Manifest
 import android.graphics.Color
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -21,6 +23,7 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -688,6 +691,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     companion object {
         private const val REQUEST_CODE_IMPORT_FILE = 4102
         private const val REQUEST_CODE_IMPORT_PROJECT_TREE = 4103
+        private const val REQUEST_CODE_STORAGE_PERMISSIONS = 4104
         private const val MAX_PROJECT_IMPORT_BYTES = 256L * 1024L * 1024L
         private const val MAX_IMPORT_BYTES = 64 * 1024 * 1024
         private const val IMPORT_PROGRESS_BYTES_STEP = 256 * 1024
@@ -843,6 +847,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         CrashHandler.updateContext(this, root.absolutePath, "")
         CrashHandler.checkPreviousUncleanExit(this, root.absolutePath)
         requestAllFilesAccessIfNeeded()
+        requestLegacyStoragePermissionsIfNeeded()
 
         renderThread = HandlerThread("BbeRenderThread").apply { start() }
         renderHandler = Handler(renderThread.looper)
@@ -904,8 +909,18 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         pointerCaptureBridge = captureBridge
         surfaceView.holder.addCallback(this)
         surfaceView.setOnApplyWindowInsetsListener { view, insets ->
-            val imeVisible = insets.isVisible(WindowInsets.Type.ime())
-            val imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom.coerceAtLeast(0)
+            val imeVisible = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.isVisible(WindowInsets.Type.ime())
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom > 0
+            }
+            val imeBottom = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(WindowInsets.Type.ime()).bottom.coerceAtLeast(0)
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom.coerceAtLeast(0)
+            }
             if (imeBottom != lastImeBottomPx) {
                 lastImeBottomPx = imeBottom
                 BbeNativeBridge.studioSetImeInset(imeBottom)
@@ -1165,7 +1180,8 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     }
 
     private fun applyStorageRoot(): File {
-        val hasAllFilesAccess = Environment.isExternalStorageManager()
+        val hasAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            Environment.isExternalStorageManager()
         val preferred = if (hasAllFilesAccess) {
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "BBE")
         } else {
@@ -1185,7 +1201,41 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         return root
     }
 
+    private fun requestLegacyStoragePermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT != Build.VERSION_CODES.Q) {
+            return
+        }
+        val readGranted = checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        val writeGranted = checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!readGranted || !writeGranted) {
+            requestPermissions(
+                arrayOf(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+                ),
+                REQUEST_CODE_STORAGE_PERMISSIONS
+            )
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_STORAGE_PERMISSIONS) {
+            applyStorageRoot()
+        }
+    }
+
     private fun requestAllFilesAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            BbeNativeBridge.studioSetStorageAccessGranted(false)
+            return
+        }
         val prefs = getSharedPreferences("bbe_prefs", Context.MODE_PRIVATE)
         val alreadyRequested = prefs.getBoolean("requested_storage_once", false)
         if (!alreadyRequested && !Environment.isExternalStorageManager()) {
@@ -1196,6 +1246,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     fun requestStorageAccess() {
         if (isActivityDestroyed || isFinishing) {
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            BbeNativeBridge.studioSetStorageAccessGranted(false)
             return
         }
         val openedPerApp = runCatching {
@@ -1550,10 +1604,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
 
     private fun enableImmersiveMode() {
         applyDisplayCutoutSafeArea()
-        window.insetsController?.let { controller ->
-            controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
-            controller.systemBarsBehavior =
-                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                controller.systemBarsBehavior =
+                    WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                )
         }
     }
 }
