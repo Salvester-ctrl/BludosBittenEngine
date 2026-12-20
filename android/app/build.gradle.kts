@@ -13,8 +13,8 @@ android {
 
     defaultConfig {
         applicationId = "com.bludosdev.bbe"
-        minSdk = 39
-        targetSdk = 37
+        minSdk = 29
+        targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
         ndk {
